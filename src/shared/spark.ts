@@ -73,17 +73,6 @@ export function sendDecision(row: Pick<SparkRow, "sendTarget" | "conversationSho
   return ["due", "今天待发"]
 }
 
-export function applySentToday<T extends { peerUid: string; conversationId?: string; iSentToday: boolean }>(
-  rows: T[],
-  sentIds: readonly string[]
-): T[] {
-  const sent = new Set(sentIds.filter((id) => id !== ""))
-  if (sent.size === 0) {
-    return rows
-  }
-  return rows.map((row) => (sent.has(row.peerUid) || (row.conversationId !== undefined && sent.has(row.conversationId)) ? { ...row, iSentToday: true } : row))
-}
-
 export function formatChatTime(epochSeconds: number, now: Date): string {
   if (!Number.isFinite(epochSeconds) || epochSeconds <= 0) {
     return ""

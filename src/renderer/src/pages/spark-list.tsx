@@ -66,7 +66,7 @@ export function SparkList({ className, children }: Props) {
 
   return (
     <div className={cn("spark-scroll relative min-h-0 flex-1", className)}>
-      <ul ref={scroller} tabIndex={0} onScroll={onScroll} className={cn("spark-list h-full outline-none", thumb && "pr-3")}>
+      <ul ref={scroller} tabIndex={0} onScroll={onScroll} className={cn("spark-list h-full space-y-2.5 outline-none", thumb && "pr-3")}>
         {children}
       </ul>
       {thumb ? (

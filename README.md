@@ -41,6 +41,7 @@ A streak for the day counts only after both people have sent a message. Ember do
 | --- | --- |
 | **Streak list** | Name, days, last message, whether you sent today, and whether the other side sent today. |
 | **Renew all** | Sends due private chats and groups one message at a time. |
+| **Message** | Loads interactive stickers from the chat page for preview and selection, or saves custom text. |
 | **Schedule** | Two clock times, `10:05` and `21:05` until you change them. Off until you turn it on. |
 | **Exclude** | A checked chat stays out of Renew all, the schedule, and Test send. |
 | **Session** | A normal quit keeps the chat login in this app. |
@@ -67,7 +68,8 @@ On macOS, open the app from the disk image. On Linux, mark the AppImage executab
 1. Install Ember and open it.
 2. Open **Login** and sign in on the embedded chat page.
 3. Return to **Sparks**. The conversation list fills on its own.
-4. Exclude any chat you do not want, then use **Renew all** or turn on the schedule.
+4. Open **Message**, choose an interactive sticker or enter text, then select **Save message**. The default is “续火花” (spark renewal).
+5. Exclude any chat you do not want, then use **Renew all** or turn on the schedule.
 
 A scheduled send runs only while the window is open.
 
@@ -76,8 +78,10 @@ A scheduled send runs only while the window is open.
 | Page | What it is for |
 | --- | --- |
 | Sparks | Due today, lit streaks, and excluded chats. **Refresh list** reads conversations again and does not send. |
+| Message | Preview and choose from currently available interactive stickers, or enter custom text. Saved content is used by Test send, Renew all, and the schedule. |
 | Schedule | Two times. **Renew on schedule** stays off by default. |
 | Login | The embedded chat page. **Refresh page** reloads it and reads the session again. It does not send. |
+| Logs | Shows send requests, platform receipts, and errors with filters, copy, and clear. Entries stay on this computer and exclude credentials and tickets. |
 | About | Current version, update check, disclaimer, independence notice, and MIT license. |
 
 ## Sending
@@ -88,6 +92,8 @@ A scheduled send runs only while the window is open.
 | Renew on schedule | The same chats as Renew all, at the two clock times. |
 | Test send | Only rows checked in the test column. An excluded row is not sent. A message already sent today does not skip a checked row. |
 | Exclude | Checked rows stay out of Renew all, the schedule, and Test send. |
+
+Stickers are refreshed before sending. If the selected sticker is unavailable or cannot be loaded, Ember reports an error instead of sending another one. Custom text keeps line breaks and emoji; blank text cannot be saved or sent. The Sparks and Schedule pages show the saved message.
 
 A chat without a conversation short id or a ticket is never sent. Other conversation types are never sent. Messages go out one after another, with a short pause after each response. If the chat page drops the login, that round stops.
 
@@ -101,7 +107,7 @@ Ember stores its own choices in `settings.json`. The chat login stays in the app
 | macOS | `~/Library/Application Support/spark-desktop/settings.json` |
 | Linux | `~/.config/spark-desktop/settings.json` |
 
-The file holds the schedule, excluded ids, and test-send ids. A group is stored by conversation id. An older send-scope switch in that file is ignored.
+The file holds the schedule, excluded ids, test-send ids, message kind, sticker name, and custom text. Sticker image URLs are read from the chat page when displaying and sending. Settings without message choices default to “续火花”. A group is stored by conversation id. An older send-scope switch in that file is ignored.
 
 ## Develop
 

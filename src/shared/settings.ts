@@ -1,5 +1,8 @@
+import { normalizeMessageSelection, type MessageSelection } from "../../ember-core/src/shared/message"
+
 export type Settings = {
   autoSend: boolean
+  message: MessageSelection
   runAt: [string, string]
   picked: string[]
   excluded: string[]
@@ -8,6 +11,7 @@ export type Settings = {
 
 export const DEFAULT_SETTINGS: Settings = {
   autoSend: false,
+  message: normalizeMessageSelection(null),
   runAt: ["10:05", "21:05"],
   picked: [],
   excluded: [],
@@ -18,6 +22,7 @@ export function normalizeSettings(input: unknown): Settings {
   const raw = input && typeof input === "object" ? (input as Record<string, unknown>) : {}
   return {
     autoSend: raw.autoSend === true,
+    message: normalizeMessageSelection(raw.message),
     runAt: normalizeTimes(raw.runAt),
     picked: uniqueDigits(raw.picked),
     excluded: uniqueDigits(raw.excluded),

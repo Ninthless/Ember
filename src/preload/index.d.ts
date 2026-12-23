@@ -1,10 +1,4 @@
-type Settings = {
-  autoSend: boolean
-  runAt: [string, string]
-  picked: string[]
-  excluded: string[]
-  lastSlot: string
-}
+import type { Settings } from "../shared/settings"
 
 type UpdatePhase = "idle" | "checking" | "available" | "downloading" | "ready" | "current" | "unavailable" | "error"
 

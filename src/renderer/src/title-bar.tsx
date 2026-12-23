@@ -28,7 +28,7 @@ export function TitleBar() {
   }, [resolvedTheme])
   return (
     <header
-      className="flex h-12 shrink-0 items-center gap-2.5 bg-sidebar select-none"
+      className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border/60 bg-sidebar select-none"
       style={{ WebkitAppRegion: "drag", paddingLeft: chrome.leading, paddingRight: chrome.trailing } as CSSProperties}
     >
       <TikMark />

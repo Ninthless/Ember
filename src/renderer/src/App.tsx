@@ -1,16 +1,24 @@
 import type { WebviewTag } from "electron"
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import { applySentToday, type SparkRow } from "@shared/spark"
+import type { SparkRow } from "@shared/spark"
 import { DEFAULT_SETTINGS, normalizeSettings, type Settings } from "@shared/settings"
+import type { MessageSelection } from "@core/message"
+import type { CoreLogEvent } from "@core/log"
+import { appendLog, normalizeLogs, type AppLogEntry } from "@shared/log"
+import { readInteractiveEmojis } from "@protocol/messages"
+import { MessagePage, MessageSummary } from "./pages/message-page"
 import { ChatFrame } from "./chat-frame"
 import { TitleBar } from "./title-bar"
 import { CHAT_URL, frontierCursorScript } from "@shared/shell-bridge"
 import { AboutPage } from "./pages/about-page"
 import { SchedulePage } from "./pages/schedule-page"
 import { SparksPage } from "./pages/sparks-page"
+import { LogsPage } from "./pages/logs-page"
 import { AppNav, PageHeader, Shell, type PageId } from "./shell"
-import { enrichInbox, readInbox, readProfile, renewDue, sendChecked, type ProfileView, type RenewResult } from "@protocol/renew"
+import { confirmRenewal, enrichInbox, readInbox, readProfile, renewDue, sendChecked, type ProfileView, type RenewResult } from "@protocol/renew"
+
+const LOG_STORAGE_KEY = "debug-logs"
 
 type Guest = WebviewTag
 
@@ -30,6 +38,37 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [kicked, setKicked] = useState(false)
   const [notice, setNotice] = useState<RenewResult | null>(null)
+  const [logs, setLogs] = useState<AppLogEntry[]>(() => {
+    try {
+      return normalizeLogs(JSON.parse(window.localStorage.getItem(LOG_STORAGE_KEY) || "[]"))
+    } catch {
+      return []
+    }
+  })
+  const recordLog = useCallback((event: CoreLogEvent) => {
+    setLogs((current) => {
+      const next = appendLog(current, event)
+      try {
+        window.localStorage.setItem(LOG_STORAGE_KEY, JSON.stringify(next))
+      } catch {
+      }
+      return next
+    })
+  }, [])
+  const clearLogs = useCallback(() => {
+    setLogs([])
+    try {
+      window.localStorage.removeItem(LOG_STORAGE_KEY)
+    } catch {
+    }
+  }, [])
+  const readEmojis = useCallback(() => {
+    const guest = guestRef.current
+    if (!guest || !ready) {
+      return Promise.reject(new Error("聊天页还没打开，请稍后重试"))
+    }
+    return readInteractiveEmojis(guest)
+  }, [ready])
   useEffect(() => {
     if (!notice || notice.lines.length === 0) {
       return
@@ -39,7 +78,13 @@ export default function App() {
       toast.error("登录被弹掉了", { description })
       return
     }
-    toast("结果", { description })
+    if (notice.lines.some((line) => line.status === "failed")) {
+      toast.error("有操作失败", { description })
+    } else if (notice.lines.some((line) => line.status === "unconfirmed")) {
+      toast.warning("有消息尚未确认", { description })
+    } else {
+      toast("结果", { description })
+    }
   }, [notice])
 
   useEffect(() => {
@@ -142,8 +187,9 @@ export default function App() {
         setRows(parsed)
       }
       loaded.current = true
-    } catch {
+    } catch (error) {
       loaded.current = false
+      recordLog({ level: "error", scope: "会话", title: "读取会话失败", detail: error instanceof Error ? error.message : "读取失败" })
     } finally {
       running.current = false
       setBusy(false)
@@ -166,7 +212,10 @@ export default function App() {
     return { guest, profile: nextProfile, rows: source }
   }
 
-  async function reloadRows(guest: Guest, profile: ProfileView, sentUids: string[]) {
+  async function reloadRows(guest: Guest, profile: ProfileView, result: RenewResult): Promise<RenewResult> {
+    if (result.stopped !== "none") {
+      return result
+    }
     try {
       const parsed = await readInbox(guest, profile)
       let source = parsed
@@ -175,9 +224,15 @@ export default function App() {
       } catch {
         source = parsed
       }
-      setRows(applySentToday(source, sentUids))
-    } catch {
-      setRows((currentRows) => applySentToday(currentRows, sentUids))
+      setRows(source)
+      return confirmRenewal(result, source)
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "会话刷新失败"
+      const kicked = detail.includes("登录弹掉") || detail.includes("decision=KICK")
+      return {
+        stopped: kicked ? "kick" : result.stopped,
+        lines: [...result.lines, { uid: "", name: "", status: "failed", detail: `刷新失败，${detail}` }]
+      }
     }
   }
 
@@ -206,7 +261,7 @@ export default function App() {
     }
   }
 
-  async function runSend(send: (prepared: Awaited<ReturnType<typeof prepare>>, picked: string[], excluded: string[]) => Promise<RenewResult>): Promise<RenewResult> {
+  async function runSend(send: (prepared: Awaited<ReturnType<typeof prepare>>, picked: string[], excluded: string[], message: MessageSelection) => Promise<RenewResult>): Promise<RenewResult> {
     if (sending.current) {
       return { stopped: "none", lines: [] }
     }
@@ -220,24 +275,32 @@ export default function App() {
       try {
         const prepared = await prepare()
         const current = settingsRef.current
-        const result = await send(prepared, current.picked, current.excluded)
+        const submitted = await send(prepared, current.picked, current.excluded, current.message)
+        const result = await reloadRows(prepared.guest, prepared.profile, submitted)
+        const failed = result.stopped === "kick" || result.lines.some((line) => line.status === "failed")
+        const unconfirmed = result.lines.some((line) => line.status === "unconfirmed")
+        recordLog({
+          level: failed ? "error" : unconfirmed ? "warn" : "success",
+          scope: "结果",
+          title: "发送流程结束",
+          detail: result.lines.map((line) => `${line.name || line.uid || "会话"}：${line.status}，${line.detail}`).join("；") || "没有结果",
+          data: result
+        })
         setNotice(result)
         setKicked(result.stopped === "kick")
-        const sentUids = result.lines.filter((line) => line.status === "sent").map((line) => line.uid)
         if (result.stopped === "kick") {
           loaded.current = false
-          setRows((currentRows) => applySentToday(currentRows, sentUids))
-        } else {
-          await reloadRows(prepared.guest, prepared.profile, sentUids)
         }
         return result
       } finally {
         running.current = false
       }
     } catch (error) {
+      const detail = error instanceof Error ? error.message : "读取失败"
+      recordLog({ level: "error", scope: "发送", title: "发送流程异常", detail })
       const result: RenewResult = {
         stopped: "login",
-        lines: [{ uid: "", name: "", status: "failed", detail: error instanceof Error ? error.message : "读取失败" }]
+        lines: [{ uid: "", name: "", status: "failed", detail }]
       }
       setNotice(result)
       return result
@@ -248,7 +311,7 @@ export default function App() {
   }
 
   function renew(): Promise<RenewResult> {
-    return runSend((prepared, _picked, excluded) => renewDue(prepared.guest, prepared.profile, prepared.rows, excluded))
+    return runSend((prepared, _picked, excluded, message) => renewDue(prepared.guest, prepared.profile, prepared.rows, excluded, message, recordLog))
   }
 
   function reloadChat() {
@@ -265,7 +328,7 @@ export default function App() {
   }
 
   function testSend(): Promise<RenewResult> {
-    return runSend((prepared, picked, excluded) => sendChecked(prepared.guest, prepared.profile, prepared.rows, picked, excluded))
+    return runSend((prepared, picked, excluded, message) => sendChecked(prepared.guest, prepared.profile, prepared.rows, picked, excluded, message, recordLog))
   }
 
   async function refreshList() {
@@ -285,6 +348,7 @@ export default function App() {
         setProfile(nextProfile)
         if (!nextProfile.signedIn) {
           loaded.current = false
+          recordLog({ level: "warn", scope: "会话", title: "刷新列表失败", detail: nextProfile.detail })
           setNotice({
             stopped: "login",
             lines: [{ uid: "", name: "", status: "failed", detail: nextProfile.detail }]
@@ -301,11 +365,13 @@ export default function App() {
         }
         setRows(source)
         loaded.current = true
+        recordLog({ level: "success", scope: "会话", title: "刷新列表完成", detail: `${source.length} 个会话`, data: { rowCount: source.length } })
       } finally {
         running.current = false
       }
     } catch (error) {
       const detail = error instanceof Error ? error.message : "读取失败"
+      recordLog({ level: "error", scope: "会话", title: "刷新列表失败", detail })
       const kickedNow = detail.includes("decision=KICK") || detail.includes("登录弹掉")
       if (kickedNow || detail.includes("没有可用登录态")) {
         loaded.current = false
@@ -332,6 +398,7 @@ export default function App() {
     if (current.lastSlot === slot) {
       return
     }
+    recordLog({ level: "info", scope: "定时", title: "触发定时续火", detail: `${clock} 时段` })
     const result = await renew()
     if (result.stopped === "none") {
       await save({ ...settingsRef.current, lastSlot: slot })
@@ -353,12 +420,24 @@ export default function App() {
 
   const status = accountStatus(profile, kicked, busy)
   return (
-    <div className="flex h-svh flex-col overflow-hidden bg-background text-foreground">
+    <div className="app-shell flex h-svh flex-col overflow-hidden text-foreground">
       <TitleBar />
         <Shell
-          nav={<AppNav page={page} onPage={setPage} />}
+          nav={<AppNav page={page} onPage={setPage} status={status} />}
           header={<PageHeader page={page} status={status} busy={busy} onReload={reloadChat} />}
         >
+          {page === "sparks" || page === "schedule" ? (
+            <MessageSummary selection={settings.message} onEdit={() => setPage("message")} />
+          ) : null}
+          {page === "message" ? (
+            <MessagePage
+              selection={settings.message}
+              ready={ready}
+              busy={busy}
+              readEmojis={readEmojis}
+              onSave={async (message) => { await save({ ...settingsRef.current, message }) }}
+            />
+          ) : null}
           {page === "sparks" ? (
             <SparksPage
               rows={rows}
@@ -390,6 +469,7 @@ export default function App() {
               }}
             />
           ) : null}
+          {page === "logs" ? <LogsPage entries={logs} onClear={clearLogs} /> : null}
           {page === "about" ? <AboutPage /> : null}
           <ChatFrame visible={page === "login"} guestRef={guestRef} onReady={() => setReady(true)} onSettled={scheduleLoad} />
         </Shell>

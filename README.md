@@ -95,7 +95,7 @@ A scheduled send runs only while the window is open.
 
 Stickers are refreshed before sending. If the selected sticker is unavailable or cannot be loaded, Ember reports an error instead of sending another one. Custom text keeps line breaks and emoji; blank text cannot be saved or sent. The Sparks and Schedule pages show the saved message.
 
-A chat without a conversation short id or a ticket is never sent. Other conversation types are never sent. Messages go out one after another, with a short pause after each response. If the chat page drops the login, that round stops.
+A chat without a conversation short id or a ticket is never sent. Other conversation types are never sent. Messages go out one after another, with a short pause after each response. If the chat page drops the login, that round stops. If the platform starts refusing later messages, the rest of the round stops too. Wait and send the remainder later. A private message can land while the spark stays gray until the other person also sends today. A chat that is relighting, or waiting to relight, does not turn lit just because this message went out.
 
 ## Data
 
